@@ -126,6 +126,8 @@
         font-weight: 800;
         font-size: 1.25rem;
         letter-spacing: -0.02em;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
 
       .logo-mark {
@@ -150,7 +152,8 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        flex-wrap: wrap;
+        flex-wrap: nowrap;
+        flex-shrink: 0;
       }
 
       .nav-link {
@@ -162,6 +165,7 @@
         font-size: 0.875rem;
         font-weight: 600;
         color: var(--text-sub);
+        white-space: nowrap;
         transition: background-color 0.2s, color 0.2s, transform 0.2s;
       }
 
@@ -703,6 +707,35 @@
         }
       }
 
+      @media (max-width: 640px) {
+        .container {
+          padding: 0 16px;
+        }
+        .header-inner {
+          min-height: 56px;
+        }
+        .logo {
+          font-size: 1.125rem;
+          gap: 6px;
+        }
+        .logo-mark {
+          width: 26px;
+          height: 26px;
+          border-radius: 8px;
+        }
+        .logo-en {
+          font-size: 0.78rem;
+        }
+        .nav-link-secondary {
+          display: none;
+        }
+        .nav-link-primary {
+          padding: 8px 12px;
+          font-size: 0.8125rem;
+          border-radius: 9px;
+        }
+      }
+
       @media (max-width: 520px) {
         .steps-grid {
           grid-template-columns: 1fr;
@@ -732,8 +765,8 @@
           <span class="logo-en">TeumView</span>
         </a>
         <nav class="header-nav" aria-label="안내 바로가기">
-          <a href="#patient-guide" class="nav-link">환자용 안내</a>
-          <a href="#clinic-guide" class="nav-link">병원용 안내</a>
+          <a href="#patient-guide" class="nav-link nav-link-secondary">환자용 안내</a>
+          <a href="#clinic-guide" class="nav-link nav-link-secondary">병원용 안내</a>
           <a
             href="https://teumview.vercel.app"
             target="_blank"
