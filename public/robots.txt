@@ -1,0 +1,45 @@
+# 틈뷰 (TeumView) robots.txt
+# 검색엔진 및 AI 검색 비서 크롤러에게 공개 화면(환자 검색) 접근을 허용합니다.
+
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /clinic/
+
+# 주요 AI 검색 크롤러 명시 허용
+User-agent: GPTBot
+Allow: /
+Disallow: /admin
+Disallow: /clinic/
+
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /admin
+Disallow: /clinic/
+
+User-agent: ChatGPT-User
+Allow: /
+Disallow: /admin
+Disallow: /clinic/
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /admin
+Disallow: /clinic/
+
+User-agent: ClaudeBot
+Allow: /
+Disallow: /admin
+Disallow: /clinic/
+
+User-agent: Google-Extended
+Allow: /
+Disallow: /admin
+Disallow: /clinic/
+
+User-agent: Yeti
+Allow: /
+Disallow: /admin
+Disallow: /clinic/
+
+Sitemap: https://teumview.netlify.app/sitemap.xml
