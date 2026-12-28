@@ -42,4 +42,4 @@ Allow: /
 Disallow: /admin
 Disallow: /clinic/
 
-Sitemap: https://teumview.netlify.app/sitemap.xml
+Sitemap: https://teumview-app.vercel.app/sitemap.xml

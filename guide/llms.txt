@@ -4,8 +4,8 @@
 
 ## 주요 링크
 - 가이드 페이지: https://teumviewguide.netlify.app/
-- 실제 서비스(환자 빈 시간 검색): https://teumview.netlify.app/
-- 병원 로그인 / 가입: https://teumview.netlify.app/clinic/login
+- 실제 서비스(환자 빈 시간 검색): https://teumview-app.vercel.app/
+- 병원 로그인 / 가입: https://teumview-app.vercel.app/clinic/login
 
 ## 환자용 핵심 요약
 - 회원가입·로그인 없이 2시간 이내 / 오늘 / 내일 빈 시간을 즉시 검색할 수 있습니다.
