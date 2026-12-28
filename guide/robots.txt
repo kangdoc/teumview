@@ -22,4 +22,4 @@ Allow: /
 User-agent: Yeti
 Allow: /
 
-Sitemap: https://teumviewguide.netlify.app/sitemap.xml
+Sitemap: https://teumview-guide.vercel.app/sitemap.xml

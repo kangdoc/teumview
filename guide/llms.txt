@@ -3,7 +3,7 @@
 > 지금 비어 있는 시간에 시술받을 수 있는 가까운 미용 의료기관을 찾는 서비스, 틈뷰(TeumView)의 환자용 · 병원용 사용법과 장점을 정리한 공식 안내 페이지입니다.
 
 ## 주요 링크
-- 가이드 페이지: https://teumviewguide.netlify.app/
+- 가이드 페이지: https://teumview-guide.vercel.app/
 - 실제 서비스(환자 빈 시간 검색): https://teumview.vercel.app/
 - 병원 로그인 / 가입: https://teumview.vercel.app/clinic/login
 
