@@ -5,7 +5,7 @@
 ## 서비스 개요
 - 한국어 이름: 틈뷰
 - 영어 이름: TeumView
-- 웹앱 주소: https://teumview-app.vercel.app/
+- 웹앱 주소: https://teumview.vercel.app/
 - 서비스 소개 및 사용법 안내(가이드): https://teumviewguide.netlify.app/
 - 시간대 기준: Asia/Seoul (한국 표준시, KST)
 
