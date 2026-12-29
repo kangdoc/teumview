@@ -695,13 +695,27 @@ export default function HomePage() {
         )}
       </main>
 
-      <footer className="border-t border-slate-200 bg-slate-50">
-        <div className="mx-auto max-w-md px-4 py-4 text-center text-[11px] leading-relaxed text-slate-500">
-          <p>{SITE_CONFIG.bookingDisclaimer}</p>
-          <p className="mt-1">
-            {SITE_CONFIG.name} ({SITE_CONFIG.nameEn})는 검색과 연결 정보만 제공하며 예약·결제를
-            중개하지 않습니다.
+      <footer className="border-t border-slate-100 bg-white">
+        <div className="mx-auto max-w-md px-4 py-5 space-y-2.5 text-center">
+          <p className="text-[11px] leading-relaxed text-slate-400">
+            {SITE_CONFIG.bookingDisclaimer}
           </p>
+          <div className="flex items-center justify-center gap-2 text-[11px] text-slate-500">
+            <span className="font-semibold text-slate-700">
+              {SITE_CONFIG.name} {SITE_CONFIG.nameEn}
+            </span>
+            <span className="text-slate-300" aria-hidden="true">·</span>
+            <span>검색·연결 전용</span>
+            <span className="text-slate-300" aria-hidden="true">·</span>
+            <a
+              href="https://teumview-guide.vercel.app/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline decoration-slate-300 underline-offset-2 hover:text-brand-dark"
+            >
+              이용 안내
+            </a>
+          </div>
         </div>
       </footer>
     </div>
