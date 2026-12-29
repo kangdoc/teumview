@@ -3,8 +3,10 @@ import { Link } from 'react-router-dom';
 import { Check, Info, Trash2 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import {
+  ALL_WEEKDAYS,
   buildKstIso,
   formatKstSlotLabel,
+  formatWeekdays,
   getKstDateString,
   getKstParts,
   getSlotTimeOptions,
@@ -15,7 +17,14 @@ import type { Slot, Treatment } from '../../types/database';
 import { StatusBadge } from '../../components/StatusBadge';
 import { EmptyView, ErrorView, LoadingView } from '../../components/StateViews';
 
-type DayTab = 'today' | 'tomorrow';
+type DayTab = 'today' | 'tomorrow' | 'repeat';
+type RepeatDays = 7 | 14 | 28;
+
+const REPEAT_PERIOD_OPTIONS: { value: RepeatDays; label: string }[] = [
+  { value: 7, label: '1주 (7일)' },
+  { value: 14, label: '2주 (14일)' },
+  { value: 28, label: '4주 (28일)' },
+];
 
 export default function ClinicSlotsPage() {
   const { clinic, clinicLoading } = useAuth();
@@ -29,10 +38,44 @@ export default function ClinicSlotsPage() {
   const [dayTab, setDayTab] = useState<DayTab>('today');
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
+  // 반복 등록 상태 (매일 / 평일 / 주말 / 요일 선택 + 기간 + 다중 시간)
+  const [repeatWeekdays, setRepeatWeekdays] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [repeatPeriod, setRepeatPeriod] = useState<RepeatDays>(14);
+  const [repeatTimes, setRepeatTimes] = useState<string[]>([]);
+  const [repeatBusy, setRepeatBusy] = useState(false);
+  const [visibleSlotCount, setVisibleSlotCount] = useState(20);
+
   const allTimeOptions = useMemo(() => getSlotTimeOptions(), []);
   const todayStr = getKstDateString(0);
   const tomorrowStr = getKstDateString(1);
-  const targetDateStr = dayTab === 'today' ? todayStr : tomorrowStr;
+  const todayWeekday = useMemo(() => getKstParts(new Date()).weekday, []);
+  const targetDateStr = dayTab === 'tomorrow' ? tomorrowStr : todayStr;
+
+  const repeatTargetDates = useMemo(() => {
+    const dates: string[] = [];
+    for (let offset = 0; offset < repeatPeriod; offset += 1) {
+      const dateStr = getKstDateString(offset);
+      const weekday = getKstParts(buildKstIso(dateStr, '12:00')).weekday;
+      if (repeatWeekdays.includes(weekday)) {
+        dates.push(dateStr);
+      }
+    }
+    return dates;
+  }, [repeatPeriod, repeatWeekdays]);
+
+  const repeatCandidateStartsAt = useMemo(() => {
+    const nowMs = Date.now();
+    const list: string[] = [];
+    for (const dateStr of repeatTargetDates) {
+      for (const timeStr of repeatTimes) {
+        const iso = buildKstIso(dateStr, timeStr);
+        if (new Date(iso).getTime() > nowMs) {
+          list.push(iso);
+        }
+      }
+    }
+    return list;
+  }, [repeatTargetDates, repeatTimes]);
 
   const fetchData = useCallback(async () => {
     if (!supabase || !clinic) return;
@@ -162,6 +205,87 @@ export default function ClinicSlotsPage() {
     }
   }
 
+  function toggleRepeatWeekday(day: number) {
+    setRepeatWeekdays((prev) =>
+      prev.includes(day)
+        ? prev.filter((d) => d !== day)
+        : [...prev, day].sort((a, b) => a - b)
+    );
+  }
+
+  function toggleRepeatTime(timeStr: string) {
+    setRepeatTimes((prev) =>
+      prev.includes(timeStr)
+        ? prev.filter((t) => t !== timeStr)
+        : [...prev, timeStr].sort()
+    );
+  }
+
+  async function handleRepeatRegister() {
+    if (!supabase || !clinic || !selectedTreatmentId) return;
+    setError(null);
+    setNotice(null);
+
+    if (repeatWeekdays.length === 0) {
+      setError('반복할 요일을 1개 이상 선택해 주세요.');
+      return;
+    }
+    if (repeatTimes.length === 0) {
+      setError('등록할 시간을 1개 이상 선택해 주세요.');
+      return;
+    }
+    if (repeatCandidateStartsAt.length === 0) {
+      setError('선택한 조건에 앞으로 등록 가능한 미래 시간이 없습니다.');
+      return;
+    }
+
+    setRepeatBusy(true);
+    try {
+      // 이미 등록된 시간은 덮어쓰지 않고(마감 상태 보호) 새 시간만 추가
+      const existingSet = new Set(
+        slots
+          .filter((s) => s.treatment_id === selectedTreatmentId)
+          .map((s) => new Date(s.starts_at).getTime())
+      );
+      const newRows = repeatCandidateStartsAt
+        .filter((iso) => !existingSet.has(new Date(iso).getTime()))
+        .map((startsAt) => ({
+          clinic_id: clinic.id,
+          treatment_id: selectedTreatmentId,
+          starts_at: startsAt,
+          is_open: true,
+        }));
+
+      if (newRows.length === 0) {
+        setNotice('선택한 날짜와 시간이 이미 모두 등록되어 있습니다.');
+        return;
+      }
+
+      const { error: upsertError } = await supabase.from('slots').upsert(newRows, {
+        onConflict: 'clinic_id,treatment_id,starts_at',
+        ignoreDuplicates: true,
+      });
+
+      if (upsertError) {
+        setError(toKoreanErrorMessage(upsertError));
+        return;
+      }
+
+      const skippedCount = repeatCandidateStartsAt.length - newRows.length;
+      setNotice(
+        `${selectedTreatment?.name ?? ''} · ${formatWeekdays(repeatWeekdays)} (${repeatPeriod}일) ${newRows.length}개 빈 시간을 등록했습니다.${
+          skippedCount > 0 ? ` (이미 등록된 ${skippedCount}개 제외)` : ''
+        }`
+      );
+      setRepeatTimes([]);
+      await fetchData();
+    } catch (err) {
+      setError(toKoreanErrorMessage(err));
+    } finally {
+      setRepeatBusy(false);
+    }
+  }
+
   async function handleToggleOpen(slot: Slot) {
     if (!supabase) return;
     setBusyKey(slot.id);
@@ -253,6 +377,7 @@ export default function ClinicSlotsPage() {
   }
 
   const upcomingSlots = slots.filter((s) => new Date(s.starts_at).getTime() > Date.now());
+  const shownSlots = upcomingSlots.slice(0, visibleSlotCount);
 
   return (
     <section aria-labelledby="slots-heading" className="space-y-5">
@@ -261,7 +386,7 @@ export default function ClinicSlotsPage() {
           빈 시간 빠른 등록
         </h1>
         <p className="text-sm text-slate-600">
-          시술 → 오늘/내일 → 시간 버튼을 누르면 바로 등록됩니다. (한국 시간 기준)
+          오늘·내일 3터치 등록 또는 매일·요일 반복 등록을 지원합니다. (한국 시간 기준)
         </p>
       </div>
 
@@ -313,10 +438,10 @@ export default function ClinicSlotsPage() {
         </div>
       </fieldset>
 
-      {/* 2단계: 오늘 / 내일 */}
+      {/* 2단계: 오늘 / 내일 / 반복 등록 */}
       <fieldset className="space-y-2">
         <legend className="text-sm font-bold text-slate-900">2. 날짜 선택</legend>
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             aria-pressed={dayTab === 'today'}
@@ -324,7 +449,7 @@ export default function ClinicSlotsPage() {
               setDayTab('today');
               setNotice(null);
             }}
-            className={`min-h-12 rounded-xl border text-sm font-semibold transition ${
+            className={`min-h-12 rounded-xl border px-1 text-sm font-semibold transition ${
               dayTab === 'today'
                 ? 'border-brand bg-brand-light text-brand-dark'
                 : 'border-slate-300 bg-white text-slate-700'
@@ -339,7 +464,7 @@ export default function ClinicSlotsPage() {
               setDayTab('tomorrow');
               setNotice(null);
             }}
-            className={`min-h-12 rounded-xl border text-sm font-semibold transition ${
+            className={`min-h-12 rounded-xl border px-1 text-sm font-semibold transition ${
               dayTab === 'tomorrow'
                 ? 'border-brand bg-brand-light text-brand-dark'
                 : 'border-slate-300 bg-white text-slate-700'
@@ -347,58 +472,220 @@ export default function ClinicSlotsPage() {
           >
             내일 ({tomorrowStr.slice(5).replace('-', '/')})
           </button>
+          <button
+            type="button"
+            aria-pressed={dayTab === 'repeat'}
+            onClick={() => {
+              setDayTab('repeat');
+              setNotice(null);
+            }}
+            className={`min-h-12 rounded-xl border px-1 text-sm font-semibold transition ${
+              dayTab === 'repeat'
+                ? 'border-brand bg-brand-light text-brand-dark'
+                : 'border-slate-300 bg-white text-slate-700'
+            }`}
+          >
+            반복 등록
+          </button>
         </div>
       </fieldset>
 
-      {/* 3단계: 시간 버튼 탭 → 즉시 등록 */}
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-bold text-slate-900">
-          3. 시간 선택 <span className="text-xs font-normal text-slate-500">(누르면 바로 등록)</span>
-        </legend>
-
-        {visibleTimeOptions.length === 0 ? (
-          <p className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-sm text-slate-600">
-            오늘 선택 가능한 시간이 모두 지났습니다. <strong>내일</strong>을 선택해 주세요.
-          </p>
-        ) : (
-          <div className="grid grid-cols-4 gap-2">
-            {visibleTimeOptions.map((timeStr) => {
-              const existing = existingByTime.get(timeStr);
-              const isOpen = existing?.is_open === true;
-              const isClosed = existing?.is_open === false;
-              const isBusy = busyKey === `${targetDateStr}-${timeStr}`;
-
-              return (
+      {/* 3단계: 시간 버튼 탭 → 즉시 등록 또는 반복 일괄 등록 */}
+      {dayTab === 'repeat' ? (
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+          <fieldset className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <legend className="text-sm font-bold text-slate-900">3. 반복 요일 선택</legend>
+              <div className="flex flex-wrap gap-1 text-[11px]">
                 <button
-                  key={timeStr}
                   type="button"
-                  disabled={isBusy || isOpen}
-                  aria-label={`${dayTab === 'today' ? '오늘' : '내일'} ${timeStr} ${
-                    isOpen ? '등록됨' : isClosed ? '다시 열기' : '등록'
-                  }`}
-                  onClick={() => void handleQuickRegister(timeStr)}
-                  className={`flex min-h-12 flex-col items-center justify-center rounded-xl border text-sm font-semibold transition ${
-                    isOpen
-                      ? 'border-brand bg-brand text-white cursor-default'
-                      : isClosed
-                        ? 'border-slate-300 bg-slate-100 text-slate-500 hover:border-brand hover:text-brand-dark'
-                        : 'border-slate-300 bg-white text-slate-800 hover:border-brand hover:bg-brand-light'
-                  } disabled:opacity-90`}
+                  onClick={() => setRepeatWeekdays([todayWeekday])}
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-slate-700 hover:border-brand"
                 >
-                  <span>{timeStr}</span>
-                  {isOpen && (
-                    <span className="flex items-center gap-0.5 text-[10px] font-medium">
-                      <Check className="h-3 w-3" aria-hidden="true" />
-                      열림
-                    </span>
-                  )}
-                  {isClosed && <span className="text-[10px] font-medium">마감</span>}
+                  오늘 요일
                 </button>
-              );
-            })}
+                <button
+                  type="button"
+                  onClick={() => setRepeatWeekdays([1, 2, 3, 4, 5, 6, 7])}
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-slate-700 hover:border-brand"
+                >
+                  매일
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRepeatWeekdays([1, 2, 3, 4, 5])}
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-slate-700 hover:border-brand"
+                >
+                  평일
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRepeatWeekdays([6, 7])}
+                  className="rounded border border-slate-300 bg-white px-2 py-0.5 text-slate-700 hover:border-brand"
+                >
+                  주말
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-7 gap-1.5">
+              {ALL_WEEKDAYS.map((day) => {
+                const selected = repeatWeekdays.includes(day.value);
+                return (
+                  <button
+                    key={day.value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => toggleRepeatWeekday(day.value)}
+                    className={`min-h-11 rounded-lg border text-sm font-semibold transition ${
+                      selected
+                        ? 'border-brand bg-brand text-white'
+                        : 'border-slate-300 bg-white text-slate-700'
+                    }`}
+                  >
+                    {day.label}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-bold text-slate-900">4. 노출 기간 (오늘부터)</legend>
+            <div className="grid grid-cols-3 gap-2">
+              {REPEAT_PERIOD_OPTIONS.map((opt) => {
+                const active = repeatPeriod === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setRepeatPeriod(opt.value)}
+                    className={`min-h-11 rounded-xl border text-xs font-semibold transition ${
+                      active
+                        ? 'border-brand bg-brand-light text-brand-dark'
+                        : 'border-slate-300 bg-white text-slate-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <fieldset className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <legend className="text-sm font-bold text-slate-900">
+                5. 시간 선택 <span className="text-xs font-normal text-slate-500">(여러 개 가능)</span>
+              </legend>
+              {repeatTimes.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setRepeatTimes([])}
+                  className="text-xs font-medium text-slate-500 underline"
+                >
+                  선택 해제
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {allTimeOptions.map((timeStr) => {
+                const selected = repeatTimes.includes(timeStr);
+                return (
+                  <button
+                    key={timeStr}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => toggleRepeatTime(timeStr)}
+                    className={`flex min-h-11 items-center justify-center rounded-xl border text-sm font-semibold transition ${
+                      selected
+                        ? 'border-brand bg-brand text-white'
+                        : 'border-slate-300 bg-white text-slate-800 hover:border-brand'
+                    }`}
+                  >
+                    {timeStr}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs leading-relaxed text-slate-700">
+            <p>
+              <strong>대상:</strong>{' '}
+              {repeatWeekdays.length > 0 ? formatWeekdays(repeatWeekdays) : '요일 미선택'} ·{' '}
+              {repeatTargetDates.length}일
+              {repeatTimes.length > 0 ? ` × ${repeatTimes.length}개 시간` : ''}
+            </p>
+            <p className="mt-0.5 text-slate-500">
+              이미 지난 시간과 기존 등록(열림/마감)된 시간은 자동으로 건너뛰고 새 시간만 추가합니다.
+            </p>
           </div>
-        )}
-      </fieldset>
+
+          <button
+            type="button"
+            disabled={repeatBusy || repeatWeekdays.length === 0 || repeatTimes.length === 0}
+            onClick={() => void handleRepeatRegister()}
+            className="min-h-12 w-full rounded-xl bg-brand px-4 text-base font-semibold text-white transition hover:bg-brand-dark disabled:opacity-50"
+          >
+            {repeatBusy
+              ? '반복 등록 중...'
+              : repeatCandidateStartsAt.length > 0
+                ? `${repeatCandidateStartsAt.length}개 빈 시간 일괄 등록하기`
+                : '반복 등록하기'}
+          </button>
+        </div>
+      ) : (
+        <fieldset className="space-y-2">
+          <legend className="text-sm font-bold text-slate-900">
+            3. 시간 선택 <span className="text-xs font-normal text-slate-500">(누르면 바로 등록)</span>
+          </legend>
+
+          {visibleTimeOptions.length === 0 ? (
+            <p className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-sm text-slate-600">
+              오늘 선택 가능한 시간이 모두 지났습니다. <strong>내일</strong> 또는{' '}
+              <strong>반복 등록</strong>을 선택해 주세요.
+            </p>
+          ) : (
+            <div className="grid grid-cols-4 gap-2">
+              {visibleTimeOptions.map((timeStr) => {
+                const existing = existingByTime.get(timeStr);
+                const isOpen = existing?.is_open === true;
+                const isClosed = existing?.is_open === false;
+                const isBusy = busyKey === `${targetDateStr}-${timeStr}`;
+
+                return (
+                  <button
+                    key={timeStr}
+                    type="button"
+                    disabled={isBusy || isOpen}
+                    aria-label={`${dayTab === 'today' ? '오늘' : '내일'} ${timeStr} ${
+                      isOpen ? '등록됨' : isClosed ? '다시 열기' : '등록'
+                    }`}
+                    onClick={() => void handleQuickRegister(timeStr)}
+                    className={`flex min-h-12 flex-col items-center justify-center rounded-xl border text-sm font-semibold transition ${
+                      isOpen
+                        ? 'border-brand bg-brand text-white cursor-default'
+                        : isClosed
+                          ? 'border-slate-300 bg-slate-100 text-slate-500 hover:border-brand hover:text-brand-dark'
+                          : 'border-slate-300 bg-white text-slate-800 hover:border-brand hover:bg-brand-light'
+                    } disabled:opacity-90`}
+                  >
+                    <span>{timeStr}</span>
+                    {isOpen && (
+                      <span className="flex items-center gap-0.5 text-[10px] font-medium">
+                        <Check className="h-3 w-3" aria-hidden="true" />
+                        열림
+                      </span>
+                    )}
+                    {isClosed && <span className="text-[10px] font-medium">마감</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </fieldset>
+      )}
 
       {error && <ErrorView message={error} onRetry={() => void fetchData()} />}
 
@@ -414,7 +701,9 @@ export default function ClinicSlotsPage() {
       {/* 등록된 빈 시간 목록 + 마감 버튼 */}
       <div className="space-y-3 pt-2 border-t border-slate-200">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-slate-900">등록된 빈 시간</h2>
+          <h2 className="text-base font-bold text-slate-900">
+            등록된 빈 시간 <span className="text-sm font-normal text-slate-500">({upcomingSlots.length}건)</span>
+          </h2>
           <span className="text-xs text-slate-500">앞으로 예정된 시간만 표시</span>
         </div>
 
@@ -424,8 +713,9 @@ export default function ClinicSlotsPage() {
             description="위 시간 버튼을 눌러 첫 빈 시간을 등록해 보세요."
           />
         ) : (
+          <>
           <ul className="space-y-2.5" aria-label="등록된 빈 시간 목록">
-            {upcomingSlots.map((slot) => {
+            {shownSlots.map((slot) => {
               const treatment = treatmentNameMap.get(slot.treatment_id);
               const busy = busyKey === slot.id;
 
@@ -488,6 +778,16 @@ export default function ClinicSlotsPage() {
               );
             })}
           </ul>
+          {upcomingSlots.length > visibleSlotCount && (
+            <button
+              type="button"
+              onClick={() => setVisibleSlotCount((prev) => prev + 30)}
+              className="min-h-11 w-full rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              더 보기 ({upcomingSlots.length - visibleSlotCount}개 남음)
+            </button>
+          )}
+          </>
         )}
       </div>
     </section>
