@@ -1,5 +1,5 @@
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { Building2, Clock, Percent, Stethoscope, LogOut, ShieldCheck, Search } from 'lucide-react';
+import { Building2, Clock, Percent, Stethoscope, BarChart3, LogOut, ShieldCheck, Search } from 'lucide-react';
 import { SITE_CONFIG } from '../config/site';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -17,6 +17,7 @@ export function ClinicLayout() {
     { to: '/clinic/treatments', label: '시술', icon: Stethoscope },
     { to: '/clinic/discounts', label: '할인', icon: Percent },
     { to: '/clinic/profile', label: '병원정보', icon: Building2 },
+    { to: '/clinic/stats', label: '통계', icon: BarChart3 },
   ];
 
   return (
@@ -81,7 +82,7 @@ export function ClinicLayout() {
           aria-label="병원 관리 메뉴"
           className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white"
         >
-          <div className="mx-auto grid max-w-md grid-cols-4">
+          <div className="mx-auto grid max-w-md grid-cols-5">
             {navItems.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}

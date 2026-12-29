@@ -9,6 +9,7 @@ import {
   LogOut,
   Search,
   Building2,
+  Info,
 } from 'lucide-react';
 import { SITE_CONFIG } from '../../config/site';
 import { formatClinicRegion } from '../../config/regions';
@@ -19,13 +20,23 @@ import {
   formatTimeShort,
   formatWeekdays,
 } from '../../lib/time';
+import {
+  CLICK_DISCLAIMER,
+  STATS_PERIOD_LABELS,
+  emptyClickCounts,
+  getKst30DaysStartIso,
+  isEventInPeriod,
+  type ClickCounts,
+  type StatsPeriod,
+} from '../../lib/clicks';
 import { toKoreanErrorMessage } from '../../lib/validation';
 import { useAuth } from '../../contexts/AuthContext';
-import type { Clinic, Discount, Treatment } from '../../types/database';
+import type { ClickEvent, Clinic, Discount, Treatment } from '../../types/database';
 import { StatusBadge } from '../../components/StatusBadge';
 import { EmptyView, ErrorView, LoadingView } from '../../components/StateViews';
 
-type AdminTab = 'clinics' | 'treatments' | 'discounts';
+type ApprovalTable = 'clinics' | 'treatments' | 'discounts';
+type AdminTab = ApprovalTable | 'clicks';
 type FilterMode = 'pending' | 'all';
 
 export default function AdminPage() {
@@ -38,6 +49,8 @@ export default function AdminPage() {
   const [clinics, setClinics] = useState<Clinic[]>([]);
   const [treatments, setTreatments] = useState<Treatment[]>([]);
   const [discounts, setDiscounts] = useState<Discount[]>([]);
+  const [clickEvents, setClickEvents] = useState<ClickEvent[]>([]);
+  const [statsPeriod, setStatsPeriod] = useState<StatsPeriod>('30d');
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,10 +66,15 @@ export default function AdminPage() {
     setLoading(true);
     setError(null);
     try {
-      const [clinicsRes, treatmentsRes, discountsRes] = await Promise.all([
+      const [clinicsRes, treatmentsRes, discountsRes, clicksRes] = await Promise.all([
         supabase.from('clinics').select('*').order('created_at', { ascending: false }),
         supabase.from('treatments').select('*').order('updated_at', { ascending: false }),
         supabase.from('discounts').select('*').order('updated_at', { ascending: false }),
+        supabase
+          .from('click_events')
+          .select('id, clinic_id, treatment_id, type, created_at')
+          .gte('created_at', getKst30DaysStartIso())
+          .order('created_at', { ascending: false }),
       ]);
 
       if (clinicsRes.error) {
@@ -75,6 +93,7 @@ export default function AdminPage() {
       setClinics((clinicsRes.data as Clinic[]) ?? []);
       setTreatments((treatmentsRes.data as Treatment[]) ?? []);
       setDiscounts((discountsRes.data as Discount[]) ?? []);
+      setClickEvents(clicksRes.error ? [] : ((clicksRes.data as ClickEvent[]) ?? []));
     } catch (err) {
       setError(toKoreanErrorMessage(err));
     } finally {
@@ -126,7 +145,29 @@ export default function AdminPage() {
     [discounts, filterMode]
   );
 
-  async function handleApprove(table: AdminTab, id: string, label: string) {
+  const clinicClickRows = useMemo(() => {
+    const map = new Map<string, ClickCounts>();
+    for (const ev of clickEvents) {
+      if (!isEventInPeriod(ev.created_at, statsPeriod)) continue;
+      const cur = map.get(ev.clinic_id) ?? emptyClickCounts();
+      if (ev.type === 'call') cur.call += 1;
+      else if (ev.type === 'booking') cur.booking += 1;
+      cur.total = cur.call + cur.booking;
+      map.set(ev.clinic_id, cur);
+    }
+
+    const rows = clinics.map((c) => ({
+      clinic: c,
+      counts: map.get(c.id) ?? emptyClickCounts(),
+    }));
+    rows.sort((a, b) => {
+      if (b.counts.total !== a.counts.total) return b.counts.total - a.counts.total;
+      return a.clinic.name.localeCompare(b.clinic.name, 'ko');
+    });
+    return rows;
+  }, [clinics, clickEvents, statsPeriod]);
+
+  async function handleApprove(table: ApprovalTable, id: string, label: string) {
     if (!supabase) return;
     const key = `${table}:${id}`;
     setBusyKey(key);
@@ -151,14 +192,14 @@ export default function AdminPage() {
     }
   }
 
-  function openRejectForm(table: AdminTab, id: string) {
+  function openRejectForm(table: ApprovalTable, id: string) {
     setRejectTargetKey(`${table}:${id}`);
     setRejectReason('');
     setRejectError(null);
     setNotice(null);
   }
 
-  async function handleConfirmReject(table: AdminTab, id: string, label: string) {
+  async function handleConfirmReject(table: ApprovalTable, id: string, label: string) {
     if (!supabase) return;
     const trimmed = rejectReason.trim();
     if (!trimmed) {
@@ -196,7 +237,7 @@ export default function AdminPage() {
     navigate('/clinic/login');
   }
 
-  function renderActionButtons(table: AdminTab, id: string, label: string, status: string) {
+  function renderActionButtons(table: ApprovalTable, id: string, label: string, status: string) {
     const key = `${table}:${id}`;
     const isBusy = busyKey === key;
     const isRejecting = rejectTargetKey === key;
@@ -379,14 +420,15 @@ export default function AdminPage() {
             {/* 분류 탭 */}
             <div
               role="tablist"
-              aria-label="승인 항목 선택"
-              className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1"
+              aria-label="관리 항목 선택"
+              className="grid grid-cols-4 gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1"
             >
               {(
                 [
                   { id: 'clinics', label: '병원', count: pendingCounts.clinics },
                   { id: 'treatments', label: '시술', count: pendingCounts.treatments },
                   { id: 'discounts', label: '할인', count: pendingCounts.discounts },
+                  { id: 'clicks', label: '클릭 수', count: null },
                 ] as const
               ).map((item) => {
                 const active = tab === item.id;
@@ -398,56 +440,91 @@ export default function AdminPage() {
                     aria-selected={active}
                     onClick={() => {
                       setTab(item.id);
-                      setFilterMode(item.id === 'clinics' ? 'pending' : 'all');
+                      if (item.id !== 'clicks') {
+                        setFilterMode(item.id === 'clinics' ? 'pending' : 'all');
+                      }
                       setRejectTargetKey(null);
                       setRejectError(null);
                     }}
-                    className={`flex min-h-11 items-center justify-center gap-1 rounded-lg text-sm font-semibold transition ${
+                    className={`flex min-h-11 items-center justify-center gap-1 rounded-lg px-1 text-xs font-semibold transition ${
                       active ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
                     }`}
                   >
                     <span>{item.label}</span>
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
-                        item.count > 0
-                          ? 'bg-amber-100 text-amber-800'
-                          : 'bg-slate-200 text-slate-600'
-                      }`}
-                    >
-                      {item.count}
-                    </span>
+                    {item.count !== null && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                          item.count > 0
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {item.count}
+                      </span>
+                    )}
                   </button>
                 );
               })}
             </div>
 
-            {/* 승인 대기 / 전체 필터 */}
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                aria-pressed={filterMode === 'pending'}
-                onClick={() => setFilterMode('pending')}
-                className={`min-h-10 rounded-full border px-4 text-xs font-semibold transition ${
-                  filterMode === 'pending'
-                    ? 'border-brand bg-brand text-white'
-                    : 'border-slate-300 bg-white text-slate-700'
-                }`}
-              >
-                승인 대기만
-              </button>
-              <button
-                type="button"
-                aria-pressed={filterMode === 'all'}
-                onClick={() => setFilterMode('all')}
-                className={`min-h-10 rounded-full border px-4 text-xs font-semibold transition ${
-                  filterMode === 'all'
-                    ? 'border-brand bg-brand text-white'
-                    : 'border-slate-300 bg-white text-slate-700'
-                }`}
-              >
-                전체 보기
-              </button>
-            </div>
+            {/* 승인 대기 / 전체 필터 (클릭 수 탭에서는 기간 필터 표시) */}
+            {tab === 'clicks' ? (
+              <div className="space-y-3">
+                <p
+                  role="note"
+                  className="flex items-start gap-2 rounded-xl border border-brand-border bg-brand-light px-3.5 py-3 text-xs font-medium leading-relaxed text-brand-dark"
+                >
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
+                  <span>
+                    {CLICK_DISCLAIMER} 클릭 수는 검색 정렬과 과금에 사용되지 않습니다.
+                  </span>
+                </p>
+                <div className="flex items-center gap-2">
+                  {(['today', '7d', '30d'] as const).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      aria-pressed={statsPeriod === p}
+                      onClick={() => setStatsPeriod(p)}
+                      className={`min-h-10 rounded-full border px-4 text-xs font-semibold transition ${
+                        statsPeriod === p
+                          ? 'border-brand bg-brand text-white'
+                          : 'border-slate-300 bg-white text-slate-700'
+                      }`}
+                    >
+                      {STATS_PERIOD_LABELS[p]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  aria-pressed={filterMode === 'pending'}
+                  onClick={() => setFilterMode('pending')}
+                  className={`min-h-10 rounded-full border px-4 text-xs font-semibold transition ${
+                    filterMode === 'pending'
+                      ? 'border-brand bg-brand text-white'
+                      : 'border-slate-300 bg-white text-slate-700'
+                  }`}
+                >
+                  승인 대기만
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={filterMode === 'all'}
+                  onClick={() => setFilterMode('all')}
+                  className={`min-h-10 rounded-full border px-4 text-xs font-semibold transition ${
+                    filterMode === 'all'
+                      ? 'border-brand bg-brand text-white'
+                      : 'border-slate-300 bg-white text-slate-700'
+                  }`}
+                >
+                  전체 보기
+                </button>
+              </div>
+            )}
 
             {notice && (
               <p
@@ -463,6 +540,41 @@ export default function AdminPage() {
 
             {loading ? (
               <LoadingView label="목록을 불러오는 중입니다..." />
+            ) : tab === 'clicks' ? (
+              clinicClickRows.length === 0 ? (
+                <EmptyView title="등록된 병원이 없습니다" />
+              ) : (
+                <ul className="space-y-2.5" aria-label="병원별 클릭 수 합계">
+                  {clinicClickRows.map(({ clinic, counts }) => (
+                    <li
+                      key={clinic.id}
+                      className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">
+                            {formatClinicRegion(clinic.sido, clinic.district, clinic.dong)}
+                          </span>
+                          <h2 className="mt-1 text-base font-bold text-slate-900 break-words">
+                            {clinic.name}
+                          </h2>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-900">
+                          합계 {counts.total}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700">
+                          전화 클릭 <strong className="ml-1 text-slate-900">{counts.call}</strong>
+                        </div>
+                        <div className="rounded-lg bg-slate-50 px-3 py-2 text-slate-700">
+                          예약 클릭 <strong className="ml-1 text-slate-900">{counts.booking}</strong>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )
             ) : tab === 'clinics' ? (
               visibleClinics.length === 0 ? (
                 <EmptyView

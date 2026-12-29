@@ -9,6 +9,7 @@ import ClinicProfilePage from './pages/clinic/ClinicProfilePage';
 import ClinicTreatmentsPage from './pages/clinic/ClinicTreatmentsPage';
 import ClinicSlotsPage from './pages/clinic/ClinicSlotsPage';
 import ClinicDiscountsPage from './pages/clinic/ClinicDiscountsPage';
+import ClinicStatsPage from './pages/clinic/ClinicStatsPage';
 import AdminPage from './pages/admin/AdminPage';
 
 export default function App() {
@@ -55,6 +56,14 @@ export default function App() {
             element={
               <RequireAuth>
                 <ClinicDiscountsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="stats"
+            element={
+              <RequireAuth>
+                <ClinicStatsPage />
               </RequireAuth>
             }
           />

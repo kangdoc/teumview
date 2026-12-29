@@ -63,3 +63,13 @@ export interface Slot {
 export interface AdminRecord {
   user_id: string;
 }
+
+export type ClickType = 'call' | 'booking';
+
+export interface ClickEvent {
+  id: string;
+  clinic_id: string;
+  treatment_id: string;
+  type: ClickType;
+  created_at: string;
+}

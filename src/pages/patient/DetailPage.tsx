@@ -19,6 +19,7 @@ import {
   formatWeekdays,
 } from '../../lib/time';
 import { findApplicableDiscount } from '../../lib/discount';
+import { recordClickNonBlocking } from '../../lib/clicks';
 import { toKoreanErrorMessage } from '../../lib/validation';
 import type { Clinic, Discount, Slot, Treatment } from '../../types/database';
 import { EmptyView, ErrorView, LoadingView } from '../../components/StateViews';
@@ -301,6 +302,7 @@ export default function DetailPage() {
             <div className="space-y-2.5 pb-6">
               <a
                 href={`tel:${data.clinic.phone.replace(/[^\d+]/g, '')}`}
+                onClick={() => recordClickNonBlocking(data.treatment.id, 'call')}
                 className="flex min-h-13 w-full items-center justify-center gap-2 rounded-xl bg-brand px-4 text-base font-semibold text-white transition hover:bg-brand-dark"
               >
                 <Phone className="h-5 w-5" aria-hidden="true" />
@@ -312,6 +314,7 @@ export default function DetailPage() {
                   href={safeBookingUrl}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => recordClickNonBlocking(data.treatment.id, 'booking')}
                   className="flex min-h-13 w-full items-center justify-center gap-2 rounded-xl border border-brand bg-white px-4 text-base font-semibold text-brand-dark transition hover:bg-brand-light"
                 >
                   예약 페이지 열기
